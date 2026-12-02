@@ -48,15 +48,25 @@ export function lineTotal(item) {
   return Math.max(0, Math.round(item.price || 0)) * Math.max(1, Math.round(item.qty || 1));
 }
 
+/** Discount in agorot for a given items subtotal. bill.discount: {type: 'percent'|'amount', value}. */
+export function discountAmount(discount, subtotal) {
+  if (!discount || !(discount.value > 0) || subtotal <= 0) return 0;
+  if (discount.type === 'percent') return Math.min(subtotal, Math.round((subtotal * Math.min(100, discount.value)) / 100));
+  return Math.min(subtotal, Math.round(discount.value));
+}
+
 /**
  * Computes each person's share.
- * bill: { people: [{id, name}], payerId, items: [{id, name, price, qty, sharedBy: [personId]}], tipPercent }
+ * bill: { people: [{id, name}], payerId, items: [{id, name, price, qty, sharedBy: [personId]}],
+ *         tipPercent, discount?: {type, value}, roundShekel?: boolean }
  * Items with nobody selected are split between everyone (and reported in `unassigned`).
+ * The tip is on the bill before the discount (like at the table); both are split by what each person ordered.
+ * With roundShekel, everyone who owes the payer pays a whole-shekel amount and the payer absorbs the difference.
  */
 export function computeSplit(bill) {
   const people = bill.people || [];
   const ids = people.map((p) => p.id);
-  const byId = Object.fromEntries(people.map((p) => [p.id, { id: p.id, name: p.name, lines: [], subtotal: 0, tip: 0, total: 0 }]));
+  const byId = Object.fromEntries(people.map((p) => [p.id, { id: p.id, name: p.name, lines: [], subtotal: 0, discount: 0, tip: 0, rounding: 0, total: 0 }]));
   const unassigned = [];
   let subtotal = 0;
 
@@ -78,19 +88,38 @@ export function computeSplit(bill) {
     });
   }
 
+  const weights = ids.map((id) => byId[id].subtotal);
   const tipPercent = Math.max(0, Number(bill.tipPercent) || 0);
   const tip = Math.round((subtotal * tipPercent) / 100);
-  const tips = allocate(tip, ids.map((id) => byId[id].subtotal));
+  const discount = discountAmount(bill.discount, subtotal);
+  const tips = allocate(tip, weights);
+  const discounts = allocate(discount, weights);
   ids.forEach((id, k) => {
-    byId[id].tip = tips[k];
-    byId[id].total = byId[id].subtotal + tips[k];
+    const p = byId[id];
+    p.tip = tips[k];
+    p.discount = discounts[k];
+    p.total = p.subtotal - p.discount + p.tip;
   });
 
-  const shares = ids.map((id) => byId[id]);
   const payer = byId[bill.payerId] ? bill.payerId : null;
+  if (bill.roundShekel && payer) {
+    let diff = 0;
+    for (const id of ids) {
+      if (id === payer) continue;
+      const p = byId[id];
+      const rounded = Math.round(p.total / 100) * 100;
+      p.rounding = rounded - p.total;
+      p.total = rounded;
+      diff += p.rounding;
+    }
+    byId[payer].rounding = -diff;
+    byId[payer].total -= diff;
+  }
+
+  const shares = ids.map((id) => byId[id]);
   const debts = payer ? shares.filter((s) => s.id !== payer && s.total > 0).map((s) => ({ from: s.id, to: payer, amount: s.total })) : [];
 
-  return { subtotal, tip, total: subtotal + tip, shares, unassigned, debts };
+  return { subtotal, discount, tip, total: subtotal - discount + tip, shares, unassigned, debts };
 }
 
 // --- Share links: the whole bill lives in the URL, so no server is needed. ---
@@ -121,6 +150,9 @@ export function encodeBill(bill) {
     ph: bill.payerPhone || '',
     pb: bill.payboxLink || '',
   };
+  const dc = bill.discount?.value > 0 ? bill.discount : null;
+  if (dc) data.dc = [dc.type === 'percent' ? 'p' : 'a', dc.value];
+  if (bill.roundShekel) data.r = 1;
   return toBase64Url(JSON.stringify(data));
 }
 
@@ -148,6 +180,10 @@ export function decodeBill(payload) {
     tipPercent: Number.isFinite(d.x) ? Math.min(100, Math.max(0, d.x)) : 0,
     payerPhone: str(d.ph, 20).replace(/[^\d+\-]/g, ''),
     payboxLink: /^https:\/\//.test(pb) ? pb : '',
+    discount: Array.isArray(d.dc) && Number.isFinite(d.dc[1]) && d.dc[1] > 0
+      ? (d.dc[0] === 'p' ? { type: 'percent', value: Math.min(100, d.dc[1]) } : { type: 'amount', value: Math.round(d.dc[1]) })
+      : null,
+    roundShekel: d.r === 1,
   };
 }
 

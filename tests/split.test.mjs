@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMoney, formatMoney, allocate, computeSplit, encodeBill, decodeBill } from '../split.js';
+import { parseMoney, formatMoney, allocate, computeSplit, encodeBill, decodeBill, discountAmount } from '../split.js';
 
 test('parseMoney accepts common formats', () => {
   assert.equal(parseMoney('42'), 4200);
@@ -111,4 +111,62 @@ test('recentNames: newest first, deduped, skips excluded and placeholders', asyn
   assert.deepEqual(recentNames(bills, ['עמוס']), ['יואב', 'דנה', 'נועה', 'רון']);
   assert.deepEqual(recentNames(bills, ['עמוס', 'יואב'], 2), ['דנה', 'נועה']);
   assert.deepEqual(recentNames([], []), []);
+});
+
+test('discount (amount and percent) is split by what each person ordered; tip stays on the full bill', () => {
+  const items = [
+    { id: '1', name: 'x', price: 6000, sharedBy: ['a'] },
+    { id: '2', name: 'y', price: 3000, sharedBy: ['b'] },
+    { id: '3', name: 'z', price: 1000, sharedBy: ['c'] },
+  ];
+  const r = computeSplit({ people, payerId: 'a', tipPercent: 10, discount: { type: 'amount', value: 1000 }, items });
+  assert.equal(r.subtotal, 10000);
+  assert.equal(r.discount, 1000);
+  assert.equal(r.tip, 1000);
+  assert.equal(r.total, 10000);
+  assert.deepEqual(r.shares.map((s) => s.discount), [600, 300, 100]);
+  assert.equal(r.shares.reduce((a, s) => a + s.total, 0), r.total);
+
+  const p = computeSplit({ people, payerId: 'a', discount: { type: 'percent', value: 15 }, items });
+  assert.equal(p.discount, 1500);
+  assert.equal(p.total, 8500);
+  assert.equal(p.shares.reduce((a, s) => a + s.total, 0), p.total);
+});
+
+test('discount never exceeds the bill', () => {
+  assert.equal(discountAmount({ type: 'amount', value: 99999 }, 5000), 5000);
+  assert.equal(discountAmount({ type: 'percent', value: 250 }, 5000), 5000);
+  assert.equal(discountAmount({ type: 'amount', value: -5 }, 5000), 0);
+  assert.equal(discountAmount(null, 5000), 0);
+});
+
+test('rounding to whole shekels: friends pay round numbers, the payer absorbs the difference', () => {
+  const r = computeSplit({
+    people,
+    payerId: 'a',
+    roundShekel: true,
+    items: [{ id: '1', name: 'x', price: 10000, sharedBy: [] }], // 33.34 / 33.33 / 33.33
+  });
+  assert.deepEqual(r.shares.map((s) => s.total), [3334 + 33 + 33, 3300, 3300]);
+  assert.deepEqual(r.shares.map((s) => s.rounding), [66, -33, -33]);
+  assert.equal(r.shares.reduce((a, s) => a + s.total, 0), r.total);
+  assert.ok(r.debts.every((d) => d.amount % 100 === 0));
+
+  // No payer: nothing to round against.
+  const n = computeSplit({ people, payerId: null, roundShekel: true, items: [{ id: '1', price: 10000, sharedBy: [] }] });
+  assert.deepEqual(n.shares.map((s) => s.rounding), [0, 0, 0]);
+});
+
+test('share link carries the discount and rounding', () => {
+  const bill = {
+    title: 't', date: '', people, payerId: 'a', tipPercent: 0,
+    items: [{ id: '1', name: 'x', price: 5000, qty: 1, sharedBy: [] }],
+    discount: { type: 'percent', value: 20 }, roundShekel: true,
+  };
+  const back = decodeBill(encodeBill(bill));
+  assert.deepEqual(back.discount, { type: 'percent', value: 20 });
+  assert.equal(back.roundShekel, true);
+  const plain = decodeBill(encodeBill({ ...bill, discount: null, roundShekel: false }));
+  assert.equal(plain.discount, null);
+  assert.equal(plain.roundShekel, false);
 });
