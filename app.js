@@ -30,14 +30,15 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 const findBill = (id) => bills.find((b) => b.id === id);
 const today = () => new Date().toISOString().slice(0, 10);
 
-function newBill() {
-  const me = { id: uid(), name: profile.name || 'אני' };
+/** Starts a bill. Pass `names` to start with the same group as an earlier bill (first name is "me"). */
+function newBill(names) {
+  const people = (names?.length ? names : [profile.name || 'אני']).map((name) => ({ id: uid(), name }));
   const bill = {
     id: uid(),
     title: '',
     date: today(),
-    people: [me],
-    payerId: me.id,
+    people,
+    payerId: people[0].id,
     items: [],
     tipPercent: 0,
     payerPhone: profile.phone || '',
@@ -235,10 +236,17 @@ function formatDate(iso) {
 function renderEdit(bill) {
   const footerTotal = h('strong', { class: 'amount' });
   const footerNote = h('small');
+  const previewList = h('ul', { class: 'preview-list' });
+  const preview = h('section', { class: 'card preview', 'aria-label': 'כמה יוצא לכל אחד' },
+    h('h2', {}, 'כמה יוצא לכל אחד'), previewList);
   const updateFooter = () => {
     const r = computeSplit(bill);
     footerTotal.textContent = formatMoney(r.total);
-    footerNote.textContent = r.tip ? `כולל טיפ ${formatMoney(r.tip)}` : `${bill.items.length} פריטים`;
+    footerNote.textContent = [r.tip && `טיפ ${formatMoney(r.tip)}`, r.discount && `הנחה ${formatMoney(r.discount)}`].filter(Boolean).join(' · ')
+      || `${bill.items.length} פריטים`;
+    preview.hidden = !r.subtotal || bill.people.length < 2;
+    previewList.replaceChildren(...r.shares.map((s) =>
+      h('li', {}, h('span', {}, s.name), h('span', { class: 'amount' }, formatMoney(s.total)))));
   };
   const changed = (full = false) => {
     touch(bill);
@@ -358,10 +366,33 @@ function renderEdit(bill) {
         onclick: () => { bill.tipPercent = pct; changed(true); },
       }, pct ? `${pct}%` : 'בלי'))
     , customTip);
+  // Discount: a coupon, a happy-hour %, a gift card. Split by what each person ordered.
+  const dc = bill.discount || { type: 'amount', value: 0 };
+  const discountInput = h('input', {
+    class: 'discount-input', inputmode: 'decimal', 'aria-label': 'סכום ההנחה',
+    placeholder: dc.type === 'percent' ? '% הנחה' : '₪ הנחה',
+    value: dc.value ? (dc.type === 'percent' ? String(dc.value) : moneyValue(dc.value)) : '',
+    oninput: (e) => {
+      const raw = e.target.value;
+      const v = dc.type === 'percent' ? (raw.trim() === '' ? 0 : Number(raw.replace(',', '.'))) : parseMoney(raw);
+      const ok = raw.trim() === '' || (v != null && Number.isFinite(v) && v >= 0 && (dc.type !== 'percent' || v <= 100));
+      e.target.classList.toggle('invalid', !ok);
+      bill.discount = { type: dc.type, value: ok ? v || 0 : 0 };
+      changed();
+    },
+  });
+  const discountType = h('div', { class: 'seg', role: 'group', 'aria-label': 'סוג ההנחה' },
+    [['amount', '₪'], ['percent', '%']].map(([type, label]) => h('button', {
+      class: 'seg-btn', 'aria-pressed': String(dc.type === type), 'aria-label': type === 'percent' ? 'הנחה באחוזים' : 'הנחה בשקלים',
+      onclick: () => { if (dc.type !== type) { bill.discount = { type, value: 0 }; changed(true); } },
+    }, label)));
   const tip = h('section', { class: 'card' },
     h('h2', {}, 'טיפ'),
     h('p', { class: 'hint' }, 'אם הטיפ לא נכלל בחשבונית. מתחלק לפי כמה כל אחד הזמין.'),
-    tipChips
+    tipChips,
+    h('h2', { class: 'sub' }, 'הנחה או קופון'),
+    h('p', { class: 'hint' }, 'יורד מהחשבון ומתחלק לפי כמה כל אחד הזמין. הטיפ מחושב על המחיר המלא.'),
+    h('div', { class: 'row' }, discountInput, discountType)
   );
 
   const titleInput = h('input', {
@@ -375,6 +406,7 @@ function renderEdit(bill) {
     titleInput,
     people,
     items,
+    preview,
     tip,
     h('footer', { class: 'sticky' },
       h('div', { class: 'sticky-total' }, footerTotal, footerNote),
@@ -475,11 +507,17 @@ function payLine(bill) {
   return parts.join('\n');
 }
 
+/** " (כולל טיפ 10%, אחרי הנחה של ₪50)" or "". */
+function totalNote(bill, r) {
+  const parts = [r.tip && `כולל טיפ ${bill.tipPercent}%`, r.discount && `אחרי הנחה של ${formatMoney(r.discount)}`].filter(Boolean);
+  return parts.length ? ` (${parts.join(', ')})` : '';
+}
+
 function groupMessage(bill, r) {
   const payer = nameOf(bill, bill.payerId);
   const lines = [
     `💸 ${billTitle(bill)}`,
-    `סה״כ ${formatMoney(r.total)}${r.tip ? ` (כולל טיפ ${bill.tipPercent}%)` : ''}`,
+    `סה״כ ${formatMoney(r.total)}${totalNote(bill, r)}`,
     '',
     ...r.shares.map((s) => `${s.name}: ${formatMoney(s.total)}${s.id === bill.payerId ? ' (שילם/ה)' : ''}`),
   ];
@@ -496,7 +534,9 @@ function personMessage(bill, s) {
     `היי ${s.name}, יצא לך ${formatMoney(s.total)} על ${billTitle(bill)}`,
     ...s.lines.map((l) => `• ${l.name || 'פריט'}${l.of > 1 ? ` (בין ${l.of})` : ''}: ${formatMoney(l.share)}`),
   ];
+  if (s.discount) lines.push(`• הנחה: -${formatMoney(s.discount)}`);
   if (s.tip) lines.push(`• טיפ: ${formatMoney(s.tip)}`);
+  if (s.rounding) lines.push(`• עיגול לשקל: ${s.rounding > 0 ? '+' : '-'}${formatMoney(Math.abs(s.rounding))}`);
   if (payer) lines.push('', `להעביר ל${payer}`);
   const pl = payLine(bill);
   if (pl) lines.push(pl);
@@ -534,10 +574,15 @@ async function shareText(text) {
   window.open(whatsapp(text), '_blank', 'noopener');
 }
 
+const signed = (a) => `${a > 0 ? '+' : '-'}${formatMoney(Math.abs(a))}`;
+
 function breakdown(s) {
+  const extra = (label, value) => h('li', { class: 'extra' }, h('span', {}, label), h('span', {}, value));
   return h('ul', { class: 'breakdown' },
     s.lines.map((l) => h('li', {}, h('span', {}, l.name || 'פריט', l.of > 1 ? h('small', {}, ` · בין ${l.of}`) : null), h('span', {}, formatMoney(l.share)))),
-    s.tip ? h('li', {}, h('span', {}, 'טיפ'), h('span', {}, formatMoney(s.tip))) : null);
+    s.discount ? extra('הנחה', `-${formatMoney(s.discount)}`) : null,
+    s.tip ? extra('טיפ', formatMoney(s.tip)) : null,
+    s.rounding ? extra('עיגול לשקל', signed(s.rounding)) : null);
 }
 
 function renderSummary(bill) {
@@ -562,7 +607,7 @@ function renderSummary(bill) {
     h('header', { class: 'summary-head' },
       h('h1', {}, billTitle(bill)),
       h('div', { class: 'big-total' }, formatMoney(r.total)),
-      h('p', { class: 'muted' }, [`${formatMoney(r.subtotal)} בחשבונית`, r.tip ? ` + ${formatMoney(r.tip)} טיפ` : '', payer ? ` · ${payer} שילם/ה` : ''].join(''))),
+      h('p', { class: 'muted' }, [`${formatMoney(r.subtotal)} בחשבונית`, r.discount ? ` − ${formatMoney(r.discount)} הנחה` : '', r.tip ? ` + ${formatMoney(r.tip)} טיפ` : '', payer ? ` · ${payer} שילם/ה` : ''].join(''))),
     payer === 'אני' && h('p', { class: 'warn' }, 'כדאי לשנות את "אני" לשם שלך בעריכה, כדי שהחברים ידעו למי להעביר.'),
     st.owing > 0 && h('p', { class: `collect${st.paid === st.owing ? ' done' : ''}` },
       st.paid === st.owing ? '✓ כולם העבירו. סגרנו!' : `נשאר לקבל ${formatMoney(st.left)} מ-${st.owing - st.paid} ${st.owing - st.paid === 1 ? 'אדם' : 'אנשים'}. מסמנים ✓ כשמישהו מעביר.`),
@@ -593,6 +638,12 @@ function renderSummary(bill) {
             h('a', { class: 'btn small whatsapp', href: whatsapp(personMessage(bill, s)), target: '_blank', rel: 'noopener' }, `שליחה ל${s.name} בוואטסאפ`),
             h('button', { class: 'btn small ghost', onclick: () => copy(personMessage(bill, s)) }, 'העתקה')));
       })),
+    payer && r.shares.length > 1 && h('label', { class: 'switch card' },
+      h('input', {
+        type: 'checkbox', checked: !!bill.roundShekel,
+        onchange: (e) => { bill.roundShekel = e.target.checked; touch(bill); rerender(); },
+      }),
+      h('span', {}, h('strong', {}, 'עיגול לשקל שלם'), h('small', {}, `כל אחד מעביר סכום עגול, ו${payer} סופג/ת את ההפרש של כמה אגורות.`))),
     h('section', { class: 'card' },
       h('h2', {}, `לאן מעבירים${payer ? ` ל${payer}` : ''}?`),
       h('p', { class: 'hint' }, 'יופיע בהודעה ובקישור, כדי שכל אחד ידע לאן להעביר.'),
@@ -602,7 +653,11 @@ function renderSummary(bill) {
       h('button', { class: 'btn primary big', onclick: () => shareText(groupMessage(bill, r)) }, 'שיתוף לקבוצה'),
       st.paid > 0 && st.paid < st.owing && h('button', { class: 'btn whatsapp', onclick: () => shareText(reminderMessage(bill, r)) },
         `תזכורת ל-${st.owing - st.paid} שעוד לא העבירו`),
-      h('button', { class: 'btn ghost', onclick: () => copy(shareUrl(bill), 'הקישור הועתק') }, 'העתקת קישור לפירוט'))
+      h('button', { class: 'btn ghost', onclick: () => copy(shareUrl(bill), 'הקישור הועתק') }, 'העתקת קישור לפירוט')),
+    h('div', { class: 'center' }, h('button', {
+      class: 'btn ghost small',
+      onclick: () => go(`#/bill/${newBill(bill.people.map((p) => p.name)).id}`),
+    }, '+ חשבון חדש עם אותם אנשים'))
   );
 }
 

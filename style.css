@@ -327,3 +327,21 @@ input.invalid { border-color: var(--danger); }
 /* ---- Friends from earlier bills ---- */
 .suggest { margin-top: 10px; align-items: center; }
 .suggest .muted { font-size: 0.85rem; }
+
+/* ---- Discount, rounding, live preview ---- */
+h2.sub { margin: 18px 0 0; }
+.discount-input { direction: ltr; text-align: right; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; flex: none; }
+.seg-btn { appearance: none; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 500; min-width: 44px; min-height: 42px; cursor: pointer; }
+.seg-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.breakdown li.extra span:first-child { color: var(--muted); }
+
+.preview-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 16px; }
+.preview-list li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--border); min-width: 0; }
+.preview-list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.switch { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.switch input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 2px 0 0; accent-color: var(--accent); }
+.switch span { display: flex; flex-direction: column; gap: 2px; }
+.switch small { color: var(--muted); font-size: 0.875rem; }
+.btn.grow { flex: 1; }

@@ -18,10 +18,22 @@ jobs:
           node-version: 22
       - run: npm test
 
+  e2e:
+    # Clicks through the app in a real (headless) browser on a phone-sized screen.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+
   deploy:
     # Publishes the app to GitHub Pages on every push to main.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    needs: [test, e2e]
     runs-on: ubuntu-latest
     permissions:
       pages: write
