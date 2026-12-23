@@ -99,3 +99,31 @@ test('a broken link shows a friendly message', async () => {
   await page.waitForSelector('text=הקישור לא תקין');
   assert.deepEqual(errors, []);
 });
+
+test('inside the store app, links point to the public site and sharing uses the phone', async () => {
+  const { page, errors } = await newPage();
+  // Stand-in for what the iOS/Android shell injects.
+  await page.addInitScript(() => {
+    window.__shared = [];
+    window.Capacitor = { isNativePlatform: () => true, Plugins: { Share: { share: async (o) => { window.__shared.push(o.text); } } } };
+  });
+  await page.goto(base);
+  assert.equal(await page.locator('.legal a').getAttribute('href'), 'https://amosha1231-netizen.github.io/EasyPay/privacy.html');
+
+  await page.click('text=+ חשבון חדש');
+  await page.fill('#person-input', 'דנה');
+  await page.click('button:has-text("הוספה")');
+  await page.click('button:has-text("+ פריט")');
+  await page.fill('.item-price', '50');
+  await page.click('text=לסיכום ←');
+  await page.waitForSelector('.big-total');
+
+  const msgHref = decodeURIComponent(await page.locator('.person-card a.whatsapp').first().getAttribute('href'));
+  assert.match(msgHref, /https:\/\/amosha1231-netizen\.github\.io\/EasyPay\/#\/s\//);
+
+  await page.click('text=שיתוף לקבוצה');
+  const shared = await page.evaluate(() => window.__shared);
+  assert.equal(shared.length, 1);
+  assert.match(shared[0], /https:\/\/amosha1231-netizen\.github\.io\/EasyPay\/#\/s\//);
+  assert.deepEqual(errors, []);
+});

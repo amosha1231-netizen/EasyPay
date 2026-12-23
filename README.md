@@ -44,3 +44,9 @@ npm start     # http://localhost:3000
 ה-workflow ב-`.github/workflows/ci.yml` מריץ את הבדיקות בכל PR ומפרסם ל-GitHub Pages בכל דחיפה ל-`main`. צריך להפעיל פעם אחת: Settings → Pages → Source: **GitHub Actions**.
 
 ה-service worker פונה קודם לרשת, כך שגרסה חדשה מגיעה לטלפון בפתיחה הבאה; בלי אינטרנט (או אחרי 3 שניות של רשת איטית) הוא עונה מהזיכרון. כשמשנים קבצים, מעלים את `VERSION` ב-`sw.js` כדי לנקות זיכרון ישן.
+
+## אפליקציה ל-iPhone ול-Android
+
+אותו קוד נארז גם כאפליקציה לחנויות (Capacitor): התיקיות `android/` ו-`ios/`. בתוך האפליקציה הקישורים לחברים מפנים לאתר הציבורי, והשיתוף נפתח בחלון השיתוף של הטלפון. כל ריצה של "Mobile apps" ב-GitHub Actions בונה קובץ `.aab` ל-Google Play ובודקת שה-iOS מתקמפל.
+
+ההוראות המלאות להעלאה לחנויות, ומה רק בעל החשבון יכול לעשות: [docs/STORE-RELEASE.md](docs/STORE-RELEASE.md). טקסטים לחנויות: [docs/store-listing.md](docs/store-listing.md).

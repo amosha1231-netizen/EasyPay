@@ -1,2 +1,6 @@
 node_modules/
 _site/
+www/
+*.keystore
+*.jks
+keystore.properties
