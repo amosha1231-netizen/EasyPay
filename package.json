@@ -5,6 +5,25 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "e2e": "node --test tests/e2e.mjs",
-    "start": "npx --yes serve -l 3000 ."
+    "start": "npx --yes serve -l 3000 .",
+    "build": "node scripts/build-web.mjs",
+    "cap:sync": "npm run build && cap sync",
+    "cap:assets": "capacitor-assets generate --ios --android --iconBackgroundColor '#0f766e' --iconBackgroundColorDark '#0f766e' --splashBackgroundColor '#0f766e' --splashBackgroundColorDark '#0f766e'",
+    "android:aab": "npm run cap:sync && cd android && ./gradlew bundleRelease",
+    "android:open": "cap open android",
+    "ios:open": "cap open ios"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.1"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/share": "^9.0.3"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

@@ -1,0 +1,12 @@
+{
+  "appId": "io.github.amosha1231netizen.easypay",
+  "appName": "EasyPay",
+  "webDir": "www",
+  "backgroundColor": "#0f766e",
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

@@ -1,5 +1,8 @@
 import { parseMoney, formatMoney, lineTotal, computeSplit, encodeBill, decodeBill, recentNames } from './split.js';
 
+/** True inside the iOS / Android store app (Capacitor), false in a browser. */
+const NATIVE = Boolean(window.Capacitor?.isNativePlatform?.());
+
 // ---------- Storage (everything stays on this phone) ----------
 
 const BILLS_KEY = 'easypay.bills.v1';
@@ -208,7 +211,8 @@ function renderHome() {
       }, '+ חשבון חדש')
     ),
     h('section', { class: 'card' }, h('h2', {}, 'חשבונות קודמים'), list),
-    renderProfileCard()
+    renderProfileCard(),
+    h('p', { class: 'legal' }, h('a', { href: `${webBase()}privacy.html`, target: '_blank', rel: 'noopener' }, 'מדיניות פרטיות'))
   );
 }
 
@@ -497,7 +501,7 @@ function renderItem(bill, it, n, changed) {
 /** Link to the bill for friends. With a person, it opens straight on that person's share. */
 function shareUrl(bill, personId) {
   const n = bill.people.findIndex((p) => p.id === personId);
-  return `${location.origin}${location.pathname}#/s/${encodeBill(bill)}${n >= 0 ? `/${n}` : ''}`;
+  return `${webBase()}#/s/${encodeBill(bill)}${n >= 0 ? `/${n}` : ''}`;
 }
 
 function payLine(bill) {
@@ -560,9 +564,23 @@ function reminderMessage(bill, r) {
   return lines.join('\n');
 }
 
+/** Where friends open shared links. The store apps run from a local address that friends can't reach. */
+const PUBLIC_URL = 'https://amosha1231-netizen.github.io/EasyPay/';
+const webBase = () => (NATIVE ? PUBLIC_URL : `${location.origin}${location.pathname}`);
+
 const whatsapp = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 
 async function shareText(text) {
+  // In the iOS/Android app, use the phone's own share sheet (the Android WebView has no navigator.share).
+  const nativeShare = NATIVE && window.Capacitor.Plugins?.Share;
+  if (nativeShare) {
+    try {
+      await nativeShare.share({ text });
+      return;
+    } catch {
+      return; // the person closed the share sheet
+    }
+  }
   if (navigator.share) {
     try {
       await navigator.share({ text });
@@ -730,6 +748,7 @@ function renderShared(payload, personIndex) {
 
 render();
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+// The store apps already carry every file, so they skip the offline cache.
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
